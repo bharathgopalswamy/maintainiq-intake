@@ -20,7 +20,18 @@ export const CSV_COLUMNS = [
   { header: "Access Restriction", value: (p) => p.workOrder.accessRestriction },
   { header: "Safety Flags", value: (p) => p.workOrder.safetyFlags },
   { header: "Description", value: (p) => p.workOrder.description },
+  { header: "Original Report", value: (p) => p.originalReport },
   { header: "Source", value: (p) => p.source },
+];
+
+// Columns of the review-audit CSV: one row per reviewed field, so a
+// spreadsheet can filter "Changed = Yes" or count corrections per field.
+export const AUDIT_CSV_COLUMNS = [
+  { header: "Request ID", value: (p) => p.requestId },
+  { header: "Field", value: (p, row) => row.label },
+  { header: "AI Suggestion", value: (p, row) => row.aiSuggestion },
+  { header: "Final Value", value: (p, row) => row.finalValue },
+  { header: "Changed", value: (p, row) => (row.changed ? "Yes" : "No") },
 ];
 
 // Spreadsheet programs run a cell as a formula if it starts with one of
@@ -58,17 +69,37 @@ export function workRequestToCsv(payload) {
   return `${header.join(",")}\r\n${row.join(",")}\r\n`;
 }
 
+/**
+ * Review audit as CSV: header row + one row per field. A record without an
+ * audit (e.g. created before this feature) produces only the header row.
+ */
+export function reviewAuditToCsv(payload) {
+  const rows = Array.isArray(payload.reviewAudit) ? payload.reviewAudit : [];
+  const lines = [AUDIT_CSV_COLUMNS.map((column) => toCsvCell(column.header))];
+
+  for (const row of rows) {
+    lines.push(AUDIT_CSV_COLUMNS.map((column) => toCsvCell(column.value(payload, row))));
+  }
+
+  return lines.map((cells) => `${cells.join(",")}\r\n`).join("");
+}
+
 export function workRequestToJson(payload) {
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
-/** File name based on the request ID, limited to safe characters. */
-export function exportFileName(payload, extension) {
+/**
+ * File name based on the request ID, limited to safe characters.
+ * An optional suffix names a second file for the same request
+ * (e.g. "WR-12345678-audit.csv").
+ */
+export function exportFileName(payload, extension, suffix = "") {
   const safeId = String(payload.requestId || "work-request").replace(
     /[^A-Za-z0-9_-]/g,
     "_"
   );
-  return `${safeId}.${extension}`;
+  const safeSuffix = suffix ? `-${String(suffix).replace(/[^A-Za-z0-9_-]/g, "_")}` : "";
+  return `${safeId}${safeSuffix}.${extension}`;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import WorkRequestSuccess from "../components/WorkRequestSuccess.jsx";
 import * as exporter from "../utils/exportWorkRequest.js";
@@ -16,10 +16,65 @@ describe("WorkRequestSuccess", () => {
   it("summarises the verified request", () => {
     renderSuccess();
 
-    expect(screen.getByText("WR-12345678")).toBeInTheDocument();
-    expect(screen.getByText("Verified")).toBeInTheDocument();
-    expect(screen.getByText("High")).toBeInTheDocument();
-    expect(screen.getByText("Mechanical Technician")).toBeInTheDocument();
+    // Scope to the summary cards: the audit table repeats some values.
+    const summary = within(screen.getByText("Request ID").parentElement.parentElement);
+    expect(summary.getByText("WR-12345678")).toBeInTheDocument();
+    expect(summary.getByText("Verified")).toBeInTheDocument();
+    expect(summary.getByText("High")).toBeInTheDocument();
+    expect(summary.getByText("Mechanical Technician")).toBeInTheDocument();
+  });
+
+  it("shows the review audit: original report, AI suggestion and final value", () => {
+    renderSuccess();
+
+    expect(
+      screen.getByRole("heading", { name: "Original report, AI suggestion and final value" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Conveyor on Packaging Line 2 stopped, oil under the motor.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 fields changed by reviewer")).toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    const locationRow = within(table).getByRole("row", { name: /Location/ });
+    expect(within(locationRow).getByText("Line 2")).toBeInTheDocument();
+    expect(within(locationRow).getByText("Packaging Line 2")).toBeInTheDocument();
+    expect(within(locationRow).getByText("Changed")).toBeInTheDocument();
+
+    const priorityRow = within(table).getByRole("row", { name: /Priority/ });
+    expect(within(priorityRow).getByText("Accepted")).toBeInTheDocument();
+  });
+
+  it("shows 'Blank' when the AI left a field empty", () => {
+    renderSuccess(
+      makePayload({
+        reviewAudit: [
+          { field: "asset", label: "Affected asset", aiSuggestion: "", finalValue: "Pump", changed: true },
+        ],
+      })
+    );
+
+    const row = within(screen.getByRole("table")).getByRole("row", { name: /Affected asset/ });
+    expect(within(row).getByText("Blank")).toBeInTheDocument();
+  });
+
+  it("downloads the review audit as its own CSV", async () => {
+    const download = vi.spyOn(exporter, "downloadTextFile").mockImplementation(() => {});
+    const { user } = renderSuccess();
+
+    await user.click(screen.getByRole("button", { name: "Download audit CSV" }));
+
+    const [content, fileName, mimeType] = download.mock.calls[0];
+    expect(fileName).toBe("WR-12345678-audit.csv");
+    expect(mimeType).toBe("text/csv;charset=utf-8");
+    expect(content.startsWith("Request ID,Field,AI Suggestion,Final Value,Changed")).toBe(true);
+  });
+
+  it("hides the audit for a record that has none", () => {
+    renderSuccess(makePayload({ reviewAudit: undefined }));
+
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download audit CSV" })).not.toBeInTheDocument();
   });
 
   it("downloads the request as CSV named after the request ID", async () => {

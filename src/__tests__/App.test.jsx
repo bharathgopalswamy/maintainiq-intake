@@ -41,6 +41,43 @@ describe("App flow", () => {
     expect(screen.getByLabelText("Operator report")).toHaveValue("");
   });
 
+  it("keeps the report when going back, and records corrections in the audit", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify(makeAnalysis()), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    render(<App />);
+
+    const report = "Conveyor on Line 2 stopped and is leaking oil under the motor.";
+    await user.type(screen.getByLabelText("Operator report"), report);
+    await user.click(screen.getByRole("button", { name: "Prepare fields for review" }));
+    await screen.findByRole("heading", { name: "Review the suggested work-order fields" });
+
+    // Back to the report: the text is still there.
+    await user.click(screen.getByRole("button", { name: "Back to request" }));
+    expect(screen.getByLabelText("Operator report")).toHaveValue(report);
+
+    await user.click(screen.getByRole("button", { name: "Prepare fields for review" }));
+    await screen.findByRole("heading", { name: "Review the suggested work-order fields" });
+    expect(screen.getByText(report)).toBeInTheDocument();
+
+    const location = screen.getByLabelText(/Location/);
+    await user.clear(location);
+    await user.type(location, "Packaging Line 3");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Confirm reviewed record" }));
+
+    expect(screen.getByText("1 of 10 fields changed by reviewer")).toBeInTheDocument();
+    const row = screen.getByRole("row", { name: /Location/ });
+    expect(row).toHaveTextContent("Packaging Line 2");
+    expect(row).toHaveTextContent("Packaging Line 3");
+    expect(row).toHaveTextContent("Changed");
+  });
+
   it("shows the server's error state without leaving the intake step", async () => {
     const user = userEvent.setup();
     vi.spyOn(console, "error").mockImplementation(() => {});

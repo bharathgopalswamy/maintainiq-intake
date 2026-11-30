@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   CSV_COLUMNS,
+  AUDIT_CSV_COLUMNS,
   downloadTextFile,
   exportFileName,
+  reviewAuditToCsv,
   toCsvCell,
   workRequestToCsv,
   workRequestToJson,
@@ -60,6 +62,50 @@ describe("workRequestToCsv", () => {
   });
 });
 
+describe("workRequestToCsv original report", () => {
+  it("includes the operator's original report as its own column", () => {
+    const csv = workRequestToCsv(makePayload());
+    const [header] = csv.split("\r\n");
+
+    expect(header.split(",")).toContain("Original Report");
+    expect(csv).toContain('"Conveyor on Packaging Line 2 stopped, oil under the motor."');
+  });
+});
+
+describe("reviewAuditToCsv", () => {
+  it("writes a header and one row per audited field", () => {
+    const lines = reviewAuditToCsv(makePayload()).split("\r\n");
+
+    expect(lines[0]).toBe(AUDIT_CSV_COLUMNS.map((c) => c.header).join(","));
+    expect(lines[0]).toBe("Request ID,Field,AI Suggestion,Final Value,Changed");
+    expect(lines[1]).toBe("WR-12345678,Location,Line 2,Packaging Line 2,Yes");
+    expect(lines[2]).toBe("WR-12345678,Priority,High,High,No");
+    expect(lines[3]).toBe("");
+  });
+
+  it("applies the same quoting and formula protection as the main CSV", () => {
+    const payload = makePayload({
+      reviewAudit: [
+        {
+          field: "location",
+          label: "Location",
+          aiSuggestion: "Building A, Room 204",
+          finalValue: "=CMD()",
+          changed: true,
+        },
+      ],
+    });
+
+    const row = reviewAuditToCsv(payload).split("\r\n")[1];
+    expect(row).toBe(`WR-12345678,Location,"Building A, Room 204",'=CMD(),Yes`);
+  });
+
+  it("returns only the header for a record without an audit", () => {
+    const csv = reviewAuditToCsv(makePayload({ reviewAudit: undefined }));
+    expect(csv).toBe("Request ID,Field,AI Suggestion,Final Value,Changed\r\n");
+  });
+});
+
 describe("workRequestToJson", () => {
   it("round-trips to the same object", () => {
     const payload = makePayload();
@@ -73,6 +119,11 @@ describe("exportFileName", () => {
     expect(exportFileName(makePayload({ requestId: "../etc/x" }), "json")).toBe(
       "___etc_x.json"
     );
+  });
+
+  it("adds a safe suffix for a second file of the same request", () => {
+    expect(exportFileName(makePayload(), "csv", "audit")).toBe("WR-12345678-audit.csv");
+    expect(exportFileName(makePayload(), "csv", "a/b")).toBe("WR-12345678-a_b.csv");
   });
 });
 

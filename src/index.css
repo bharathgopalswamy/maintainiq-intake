@@ -578,9 +578,106 @@ main {
 
 
 
+.edited-badge,
+.accepted-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .edited-badge {
   color: #5b21b6;
   background: #ede9fe;
+}
+
+.accepted-badge {
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+/* Operator's original words, shown read-only next to the AI suggestion */
+.original-report {
+  margin-bottom: 24px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.original-report-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.original-report blockquote {
+  margin: 0;
+  color: #39465c;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+/* Review audit on the verified-record screen */
+.review-audit-panel {
+  grid-column: 1 / -1;
+  padding: clamp(24px, 3vw, 42px);
+}
+
+.review-audit-panel .payload-heading {
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.audit-count {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.audit-table-wrap {
+  overflow-x: auto;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  text-align: left;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.audit-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.audit-table tbody th {
+  color: var(--navy);
+  white-space: nowrap;
+}
+
+.audit-table em {
+  color: var(--muted);
+}
+
+.audit-table tr.is-changed td:nth-child(3) {
+  color: #5b21b6;
+  font-weight: 600;
 }
 
 .approval-panel {
@@ -830,7 +927,7 @@ footer {
 .export-actions {
   margin-top: 22px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
