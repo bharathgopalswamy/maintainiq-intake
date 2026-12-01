@@ -16,11 +16,15 @@ The application uses Gemini to extract relevant information, applies determinist
 |---|---|
 | ![Verified record and export buttons](docs/screenshots/03-verified-export.png) | ![Intake on a phone-sized screen](docs/screenshots/04-mobile-intake.png) |
 
-| Rate-limit message (429) |
-|---|
-| ![Intake screen telling the user how many seconds to wait](docs/screenshots/05-rate-limit-message.png) |
+| Rate-limit message (429) | Review with the original report |
+|---|---|
+| ![Intake screen telling the user how many seconds to wait](docs/screenshots/05-rate-limit-message.png) | ![Review screen showing the operator's original report above the form, two fields marked Edited](docs/screenshots/06-review-original-report.png) |
 
-Screenshots 01–04 were captured from the production build with the Gemini call replaced by a fixed, fictional response. Screenshot 05 was captured from the production server with `RATE_LIMIT_MAX=1` after one earlier request.
+**Review audit on the verified record** — every field's AI suggestion next to the final value, marked Accepted or Changed:
+
+![Review audit table: original report, AI suggestion, final value and result per field](docs/screenshots/07-review-audit.png)
+
+Screenshots 01–04, 06 and 07 were captured from the production build with the Gemini call replaced by a fixed, fictional response (03, 06 and 07 updated on 2026-11-30). Screenshot 05 was captured from the production server with `RATE_LIMIT_MAX=1` after one earlier request.
 
 ## Project objective
 
@@ -58,6 +62,7 @@ It does not attempt to replace a CMMS, maintenance planner or existing work-orde
 7. The application displays the prepared fields for human review.
 8. The reviewer can correct or complete the information.
 9. After confirmation, the application produces a structured record that can be copied or downloaded as JSON or CSV.
+10. The record keeps a review audit: the original report, each AI suggestion and the final value, so it is clear what the reviewer accepted and what they corrected.
 
 ```text
 Plain-language report
@@ -110,6 +115,18 @@ The reviewer can:
 - Review potential safety concerns
 - Confirm the final structured record
 
+While reviewing, the operator's original report is shown read-only above the form, so each suggestion can be checked against what was actually said. A field is marked **Edited** only while its value differs from the AI suggestion — changing a value and then changing it back is not counted, and added spaces are ignored.
+
+### Review audit (original report vs. AI suggestion vs. final value)
+
+The verified record shows, for each of the 10 editable fields, what the AI suggested, what the reviewer confirmed, and whether the field was **Accepted** or **Changed** (with a count such as "2 of 10 fields changed by reviewer"). This makes human oversight visible: anyone reading the record can see where the model was corrected.
+
+The audit is part of the exported data:
+
+- JSON: `originalReport` and `reviewAudit` (one entry per field: `field`, `label`, `aiSuggestion`, `finalValue`, `changed`)
+- Main CSV: a new `Original Report` column
+- **Audit CSV** — `WR-xxxxxxxx-audit.csv`, one row per field (`Request ID, Field, AI Suggestion, Final Value, Changed`), so a spreadsheet can filter changed fields or count corrections per field across many requests
+
 ### Safety checks
 
 Safety identification does not depend entirely on the language model.
@@ -142,9 +159,10 @@ The verified record can be:
 
 - **Copied as JSON** (with a confirmation message, or a fallback message if the browser blocks clipboard access)
 - **Downloaded as JSON** — `WR-xxxxxxxx.json`, for an API-style integration
-- **Downloaded as CSV** — `WR-xxxxxxxx.csv`, one header row and one data row (17 columns), for a spreadsheet or a CMMS bulk-import screen
+- **Downloaded as CSV** — `WR-xxxxxxxx.csv`, one header row and one data row (18 columns, including the original report), for a spreadsheet or a CMMS bulk-import screen
+- **Downloaded as an audit CSV** — `WR-xxxxxxxx-audit.csv`, one row per reviewed field
 
-The CSV follows RFC 4180 quoting (commas, quotes and line breaks are escaped) and protects against spreadsheet formula injection by prefixing cells that start with `=`, `+`, `-` or `@`. Files are generated in the browser; nothing is stored on a server.
+Both CSV files follow RFC 4180 quoting (commas, quotes and line breaks are escaped) and protects against spreadsheet formula injection by prefixing cells that start with `=`, `+`, `-` or `@`. Files are generated in the browser; nothing is stored on a server.
 
 No real CMMS record is created by this prototype.
 
@@ -247,7 +265,8 @@ maintainiq-intake/
 │   ├── services/
 │   │   └── intakeService.js
 │   ├── utils/
-│   │   └── exportWorkRequest.js # JSON/CSV export
+│   │   ├── exportWorkRequest.js # JSON/CSV and audit CSV export
+│   │   └── reviewAudit.js       # AI suggestion vs. final value comparison
 │   ├── __tests__/               # React Testing Library + export tests
 │   ├── test/                    # Test setup and fictional fixtures
 │   ├── App.jsx
@@ -445,7 +464,7 @@ Runs ESLint on the frontend and server code.
 
 ## Testing
 
-100 automated tests in two Vitest projects (59 server, 41 client).
+121 automated tests in two Vitest projects (59 server, 62 client).
 
 The server tests cover:
 
@@ -461,10 +480,12 @@ The client tests cover:
 
 - Intake: short-report validation, example request, successful analysis, friendly error on failure, "wait N seconds" message on 429
 - API client: error status and `Retry-After` handling
-- Review: pre-filled values, required-field blocking, mandatory confirmation checkbox, "Edited" tracking, payload contents, and a regression test for the dropdown options
+- Review: pre-filled values, original report shown, required-field blocking, mandatory confirmation checkbox, "Edited" tracking (including a value changed and then changed back), payload contents with the per-field audit, and a regression test for the dropdown options
+- Review audit rules: one row per field, unchanged fields accepted, trimmed spaces not counted, blank AI suggestions filled in by the reviewer counted as changes, inputs never modified
+- Verified record audit: table with Accepted/Changed per field, "Blank" for empty suggestions, audit CSV download, records without an audit
 - Verified record: summary, JSON/CSV downloads, clipboard success and failure messages
-- Export utilities: CSV quoting, list joining, formula-injection protection, safe file names, download mechanics
-- The full intake → review → verified flow with the network call faked
+- Export utilities: CSV quoting, list joining, formula-injection protection (also in the audit CSV), original-report column, safe file names and suffixes, download mechanics
+- The full intake → review → verified flow with the network call faked, including going back without losing the report and seeing a correction in the audit
 
 ## Docker
 
@@ -524,7 +545,7 @@ A production implementation would additionally require:
 - Authentication
 - Role-based access control
 - A shared rate-limit store (e.g. Redis) if more than one server instance runs
-- Audit logging
+- Server-side, tamper-evident storage of the review audit (today it exists only in the browser and in exported files)
 - Secure data storage
 - Privacy and retention policies
 - Customer-specific asset and priority rules
@@ -555,7 +576,7 @@ A fuller version could:
 3. Apply configured priority and criticality rules.
 4. Authenticate users and apply role-based access.
 5. Send the reviewed payload to a maintenance system through its API.
-6. Record the original report, prepared values and human changes.
+6. Store the review audit on a server and report which fields the AI gets wrong most often.
 7. Measure completion time, corrections and request quality.
 
 These are possible future directions, not current capabilities.
@@ -578,7 +599,7 @@ This project was created to demonstrate:
 
 The original application (React interface, Express server, Gemini integration, schema and safety rules) was built by Bharath Gopalsamy.
 
-Later improvements — the test suites, CI, Docker, the server refactor, the JSON/CSV export, rate limiting and structured logging — were implemented with AI assistance (Claude) on feature branches and opened as pull requests that Bharath reviews and merges. Commits made this way carry a `Co-Authored-By: Claude` line, and [DEVLOG.md](DEVLOG.md) explains each change so it can be understood and maintained.
+Later improvements — the test suites, CI, Docker, the server refactor, the JSON/CSV export, rate limiting and structured logging, the review audit — were implemented with AI assistance (Claude) on feature branches and opened as pull requests that Bharath reviews and merges. Commits made this way carry a `Co-Authored-By: Claude` line, and [DEVLOG.md](DEVLOG.md) explains each change so it can be understood and maintained.
 
 ## Disclaimer
 

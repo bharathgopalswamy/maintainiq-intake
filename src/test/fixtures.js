@@ -38,6 +38,23 @@ export function makePayload(overrides = {}) {
       estimatedDuration: "Planner confirmation required",
       safetyFlags: [],
     },
+    originalReport: "Conveyor on Packaging Line 2 stopped, oil under the motor.",
+    reviewAudit: [
+      {
+        field: "location",
+        label: "Location",
+        aiSuggestion: "Line 2",
+        finalValue: "Packaging Line 2",
+        changed: true,
+      },
+      {
+        field: "suggestedPriority",
+        label: "Priority",
+        aiSuggestion: "High",
+        finalValue: "High",
+        changed: false,
+      },
+    ],
     ...overrides,
   };
 }

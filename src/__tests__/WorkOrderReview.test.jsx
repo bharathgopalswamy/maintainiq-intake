@@ -4,10 +4,17 @@ import userEvent from "@testing-library/user-event";
 import WorkOrderReview from "../components/WorkOrderReview.jsx";
 import { makeAnalysis } from "../test/fixtures.js";
 
-function renderReview(analysis = makeAnalysis()) {
+function renderReview(analysis = makeAnalysis(), originalReport = "") {
   const onConfirm = vi.fn();
   const onBack = vi.fn();
-  render(<WorkOrderReview analysis={analysis} onConfirm={onConfirm} onBack={onBack} />);
+  render(
+    <WorkOrderReview
+      analysis={analysis}
+      originalReport={originalReport}
+      onConfirm={onConfirm}
+      onBack={onBack}
+    />
+  );
   return { onConfirm, onBack, user: userEvent.setup() };
 }
 
@@ -92,6 +99,57 @@ describe("WorkOrderReview", () => {
       workOrder: { location: "Packaging Line 3", priority: "Medium" },
     });
     expect(payload.requestId).toMatch(/^WR-\d{8}$/);
+  });
+
+  it("does not count a field as edited when it is changed back to the suggestion", async () => {
+    const { user, onConfirm } = renderReview();
+
+    const priority = screen.getByLabelText("Suggested priority");
+    await user.selectOptions(priority, "Low");
+    expect(screen.getAllByText("Edited")).toHaveLength(1);
+
+    await user.selectOptions(priority, "High");
+    expect(screen.queryByText("Edited")).not.toBeInTheDocument();
+
+    await user.click(reviewCheckbox());
+    await user.click(confirmButton());
+
+    expect(onConfirm.mock.calls[0][0].humanEditedFields).toEqual([]);
+  });
+
+  it("shows the operator's original report read-only next to the form", () => {
+    renderReview(makeAnalysis(), "  Conveyor stopped, oil under the motor.  ");
+
+    expect(screen.getByText("Original report")).toBeInTheDocument();
+    expect(screen.getByText("Conveyor stopped, oil under the motor.")).toBeInTheDocument();
+  });
+
+  it("records the original report and a per-field audit in the payload", async () => {
+    const { user, onConfirm } = renderReview(
+      makeAnalysis({ asset: "" }),
+      "Conveyor stopped, oil under the motor."
+    );
+
+    await user.type(screen.getByLabelText(/Affected asset/), "Conveyor motor");
+    await user.click(reviewCheckbox());
+    await user.click(confirmButton());
+
+    const payload = onConfirm.mock.calls[0][0];
+    expect(payload.originalReport).toBe("Conveyor stopped, oil under the motor.");
+    expect(payload.reviewAudit).toHaveLength(10);
+    expect(payload.reviewAudit.find((row) => row.field === "asset")).toEqual({
+      field: "asset",
+      label: "Affected asset",
+      aiSuggestion: "",
+      finalValue: "Conveyor motor",
+      changed: true,
+    });
+    expect(payload.reviewAudit.find((row) => row.field === "location")).toMatchObject({
+      aiSuggestion: "Packaging Line 2",
+      finalValue: "Packaging Line 2",
+      changed: false,
+    });
+    expect(payload.humanEditedFields).toEqual(["asset"]);
   });
 
   it("uses 'Not provided' when the access restriction is blank", async () => {

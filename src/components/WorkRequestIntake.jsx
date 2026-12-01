@@ -7,8 +7,9 @@ import {
 const sampleRequest =
   "The conveyor on Packaging Line 2 stopped at 10:15 a.m. Product is backing up near the sealing station, and there appears to be oil beneath the motor. The line supervisor has stopped production and restricted access to the area.";
 
-function WorkRequestIntake({ onAnalysisComplete }) {
-  const [description, setDescription] = useState("");
+function WorkRequestIntake({ onAnalysisComplete, initialDescription = "" }) {
+  // "Back to request" returns here with the previous report still filled in.
+  const [description, setDescription] = useState(initialDescription);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,7 +24,7 @@ function WorkRequestIntake({ onAnalysisComplete }) {
       setIsAnalyzing(true);
 
       const result = await analyzeWorkRequest(description);
-      onAnalysisComplete(result);
+      onAnalysisComplete(result, description.trim());
     } catch (analysisError) {
       console.error(analysisError);
       setError(messageForError(analysisError));

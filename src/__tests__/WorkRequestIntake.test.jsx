@@ -49,7 +49,24 @@ describe("WorkRequestIntake", () => {
     expect(analyze).toHaveBeenCalledWith(
       "The air conditioner in Room 204 stopped cooling."
     );
-    expect(onAnalysisComplete).toHaveBeenCalledWith(analysis);
+    // The report text is passed on so the review and audit can show it.
+    expect(onAnalysisComplete).toHaveBeenCalledWith(
+      analysis,
+      "The air conditioner in Room 204 stopped cooling."
+    );
+  });
+
+  it("starts with the previous report when one is passed in", () => {
+    render(
+      <WorkRequestIntake
+        onAnalysisComplete={vi.fn()}
+        initialDescription="Boiler room door will not latch."
+      />
+    );
+
+    expect(screen.getByLabelText("Operator report")).toHaveValue(
+      "Boiler room door will not latch."
+    );
   });
 
   it("shows a friendly error and re-enables the button when analysis fails", async () => {

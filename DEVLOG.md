@@ -5,6 +5,48 @@ Each entry ends with interview practice questions.
 
 ---
 
+## 2026-11-30 — Review audit: original report vs. AI suggestion vs. final value
+
+### What changed
+
+| Area | Change | Files |
+|---|---|---|
+| Feature | New review audit: for each of the 10 editable fields, the AI suggestion, the final value and whether it was Accepted or Changed. Shown as a table on the verified-record screen with a count ("2 of 10 fields changed by reviewer") | `src/utils/reviewAudit.js`, `src/components/WorkRequestSuccess.jsx` |
+| Feature | The operator's original report is kept and shown read-only on the review screen and in the audit, so each suggestion can be checked against what was actually said | `src/App.jsx`, `src/components/WorkOrderReview.jsx` |
+| Export | JSON record gains `originalReport` and `reviewAudit`; main CSV gains an `Original Report` column (18 columns); new **Download audit CSV** (`WR-xxxxxxxx-audit.csv`, one row per field) with the same quoting and formula-injection protection | `src/utils/exportWorkRequest.js` |
+| Bug fix | A field was marked "Edited" as soon as anything was typed, even if the value was changed back. "Edited", the counter and `humanEditedFields` are now derived from comparing the current value with the AI suggestion (spaces at the ends ignored) | `src/components/WorkOrderReview.jsx` |
+| UX fix | "Back to request" used to clear the report text; the intake screen now starts with the previous report | `src/components/WorkRequestIntake.jsx`, `src/App.jsx` |
+| Tests | 21 new client tests (audit rules, review payload, audit table, audit CSV, back-and-forth flow). Total 121 | `src/__tests__/*` |
+| Docs | README (feature section, export list, screenshots 06–07, refreshed 03), ARCHITECTURE (diagram, lifecycle, data model, 3 decisions) | `README.md`, `docs/` |
+
+### Key concepts
+
+**Why an audit of AI suggestions.** The AI only *suggests* fields; a person confirms them. Without a record of what the model said, nobody can later tell whether a wrong priority came from the AI or from the reviewer. Keeping "suggested vs. final" per field makes human oversight visible and gives data to improve the prompt (e.g. "location is corrected in most requests").
+
+**Derived state instead of tracked state.** The old code kept a list of edited fields and added a name on every keystroke — it could never remove one, so it drifted from reality. Now the component keeps only the original suggestion and the current form values, and *computes* the audit with `useMemo`. One source of truth feeds the badges, the counter, the payload and the export, so they can't disagree.
+
+**Normalising before comparing.** Values are trimmed and missing values become `""` before comparison, so "Line 2 " and "Line 2" are the same. The same rule is used for what gets stored.
+
+**Long-format CSV.** The audit CSV has one row per field (Request ID, Field, AI Suggestion, Final Value, Changed) instead of 30 extra columns on the main row. Long format is what spreadsheets and Power BI handle best: filter `Changed = Yes`, or pivot by Field to see which fields are corrected most.
+
+**Backward compatibility.** The success screen and the audit CSV handle a record with no `reviewAudit` (e.g. an older exported file): the table and button are hidden, and the CSV has only its header.
+
+### Verified today
+- `npm run lint` passes
+- `npm test`: 121/121 passing (59 server + 62 client)
+- `npm run build` succeeds
+- Production build served locally by the real Express app with the Gemini call replaced by a fixed, fictional analysis; in Chromium: corrected Location and filled in a blank Affected asset → both marked Edited, counter 2, audit table showed 2 Changed / 8 Accepted with "Blank" for the empty suggestion. Screenshots 03, 06 and 07 captured from that run
+
+### Practice questions
+1. Why store the AI's suggestion separately from the reviewer's final value? Who would use that audit?
+2. The old "Edited" tracking added a field on every keystroke. What was wrong with that, and why is deriving it with `useMemo` better?
+3. Why are values trimmed before comparing? What else might you normalise (case, repeated spaces) and what is the risk?
+4. Why is the audit CSV one row per field instead of extra columns on the main CSV?
+5. The audit lives only in the browser and exported files. What would you change to make it trustworthy for compliance (storage, who can edit it, timestamps)?
+6. How would you use the audit data to measure whether the AI prompt is getting better?
+
+---
+
 ## 2026-11-27 — Rate limiting, structured logging and request IDs
 
 ### What changed

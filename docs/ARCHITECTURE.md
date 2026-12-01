@@ -11,8 +11,9 @@ exported.
 flowchart LR
   subgraph Browser
     I[WorkRequestIntake<br/>plain-language report] -->|analyzeWorkRequest| S[intakeService.js]
-    R[WorkOrderReview<br/>human verification] --> W[WorkRequestSuccess<br/>verified record]
-    W --> E[exportWorkRequest.js<br/>JSON / CSV files]
+    R[WorkOrderReview<br/>human verification] --> W[WorkRequestSuccess<br/>verified record + audit table]
+    R --> AU[reviewAudit.js<br/>AI suggestion vs. final value]
+    W --> E[exportWorkRequest.js<br/>JSON / CSV / audit CSV]
   end
 
   S -->|POST /api/intake/analyze| L
@@ -40,8 +41,8 @@ flowchart LR
 4. **Extraction** — `geminiService.js` sends the report to Gemini with a JSON response schema generated from the Zod schema, then parses the reply (tolerating Markdown fences).
 5. **Schema check** — `workRequestSchema.js` rejects any output whose categories, priorities or skills are not in the allowed lists.
 6. **Safety rules** — `safetyRules.js` scans the *original* report with whole-word patterns. Any hit adds a flag and forces priority to `Urgent Review`, regardless of what the model said.
-7. **Human review** — `WorkOrderReview` pre-fills an editable form, tracks which fields the reviewer changed, blocks confirmation while required fields are empty, and requires an explicit "I reviewed" checkbox.
-8. **Verified record and export** — `WorkRequestSuccess` shows the final payload. `exportWorkRequest.js` turns it into a JSON file (for an API integration) or a one-row CSV (for a spreadsheet or a CMMS bulk-import screen). Files are generated in the browser; nothing is sent to a server.
+7. **Human review** — `App` keeps the operator's report text; `WorkOrderReview` shows it read-only above an editable form pre-filled with the AI suggestion. `reviewAudit.js` compares every field with the untouched suggestion on each change, so the "Edited" badges and counts always reflect real differences. Confirmation is blocked while required fields are empty and requires an explicit "I reviewed" checkbox. "Back to request" returns to the intake screen with the report still filled in.
+8. **Verified record and export** — `WorkRequestSuccess` shows the final payload and a review-audit table (field, AI suggestion, final value, Accepted/Changed). `exportWorkRequest.js` turns it into a JSON file (for an API integration), a one-row CSV (for a spreadsheet or a CMMS bulk-import screen) and a one-row-per-field audit CSV. Files are generated in the browser; nothing is sent to a server.
 
 ## Components
 
@@ -57,7 +58,8 @@ flowchart LR
 | Server | `server/safetyRules.js` | Deterministic safety keywords; can only raise priority, never lower it |
 | Client | `src/services/intakeService.js` | `fetch` wrapper; non-2xx responses become `IntakeRequestError` with `status` and `retryAfterSeconds`, which the intake screen turns into a user message |
 | Client | `src/components/*` | Three steps: intake, review, verified record |
-| Client | `src/utils/exportWorkRequest.js` | CSV/JSON conversion, CSV-injection protection, browser download |
+| Client | `src/utils/reviewAudit.js` | List of the 10 audited fields; builds one `{ field, label, aiSuggestion, finalValue, changed }` row per field (values trimmed before comparing) |
+| Client | `src/utils/exportWorkRequest.js` | CSV/JSON and audit-CSV conversion, CSV-injection protection, browser download |
 
 ## Data model
 
@@ -82,11 +84,20 @@ After review, the browser builds the **verified record**:
   "createdAt": "ISO-8601 timestamp",
   "humanVerified": true,
   "humanEditedFields": ["location"],
+  "originalReport": "The operator's report, as typed",
+  "reviewAudit": [
+    { "field": "location", "label": "Location", "aiSuggestion": "Line 2",
+      "finalValue": "Packaging Line 2", "changed": true },
+    { "field": "suggestedPriority", "label": "Priority", "aiSuggestion": "High",
+      "finalValue": "High", "changed": false }
+  ],
   "workOrder": { "requestTitle": "...", "priority": "...", "safetyFlags": [] }
 }
 ```
 
-The CSV export flattens this into 17 columns (`CSV_COLUMNS` in `exportWorkRequest.js`); lists are joined with `; `.
+`reviewAudit` has one entry for each of the 10 editable fields; `humanEditedFields` is derived from it (the fields with `changed: true`). The audit compares the reviewer's form values, so a blank access restriction appears as blank in the audit and as `Not provided` in `workOrder`.
+
+The CSV export flattens the record into 18 columns (`CSV_COLUMNS` in `exportWorkRequest.js`, including `Original Report`); lists are joined with `; `. The audit CSV (`AUDIT_CSV_COLUMNS`) has one row per field: `Request ID, Field, AI Suggestion, Final Value, Changed`.
 
 ## Key decisions
 
@@ -103,6 +114,9 @@ The CSV export flattens this into 17 columns (`CSV_COLUMNS` in `exportWorkReques
 | `TRUST_PROXY` is opt-in | Trusting `X-Forwarded-For` without a proxy would let a client pick a new "IP" per request and bypass the limit. |
 | Log an allow-list of fields, not objects | Maintenance reports can name people and places; error messages can echo input. Only method, path, status, duration and error type/status are written. |
 | Accept an incoming `X-Request-Id` only if it matches `[A-Za-z0-9-]{8,64}` | Lets a load balancer's ID flow through without allowing log injection. |
+| "Edited" is derived from a comparison, not from keystrokes | Previously any keystroke marked a field as edited, even if the value ended up identical. Comparing the final value with the stored suggestion gives an honest count and a single source of truth for the badges, the counter, `humanEditedFields` and the audit. |
+| Values are trimmed before comparing | Leading/trailing spaces are not a meaningful correction; the record also stores trimmed values. |
+| Audit kept in the record, plus a separate one-row-per-field CSV | The JSON stays self-contained for an API integration; the long-format CSV is easier to filter and pivot in a spreadsheet than 20 extra columns. |
 | Generic error messages to the browser | Internal errors are logged server-side; users never see stack traces or provider details. |
 
 ## Testing
@@ -110,10 +124,10 @@ The CSV export flattens this into 17 columns (`CSV_COLUMNS` in `exportWorkReques
 | Suite | Environment | Covers |
 |---|---|---|
 | `server/__tests__` | Node | Input validation, safety rules, model-output parsing, schema, API status codes, rate limiter (fake clock), logger and request IDs |
-| `src/__tests__` | jsdom + React Testing Library | Each screen's behaviour, export utilities, and the full intake → review → verified flow with `fetch` faked |
+| `src/__tests__` | jsdom + React Testing Library | Each screen's behaviour, review-audit rules, export utilities, and the full intake → review → verified flow with `fetch` faked |
 
 Both run with `npm test` (Vitest projects) and in GitHub Actions on every push and pull request.
 
 ## Not yet implemented
 
-Authentication, persistent storage, a shared rate-limit store for multiple instances, an audit view of original vs. AI-suggested vs. final values, and a real CMMS integration. See the README's limitations section.
+Authentication, persistent (server-side) storage of records and their review audit, a shared rate-limit store for multiple instances, and a real CMMS integration. See the README's limitations section.

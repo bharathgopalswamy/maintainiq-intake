@@ -4,6 +4,11 @@ import {
   PRIORITIES,
   REQUIRED_SKILLS,
 } from "../../shared/workRequestOptions.js";
+import {
+  AUDIT_FIELDS,
+  buildReviewAudit,
+  changedFields,
+} from "../utils/reviewAudit.js";
 
 const editableFields = [
   {
@@ -62,9 +67,8 @@ const editableFields = [
 
 
 
-function WorkOrderReview({ analysis, onBack, onConfirm }) {
+function WorkOrderReview({ analysis, originalReport = "", onBack, onConfirm }) {
   const [formData, setFormData] = useState(analysis);
-  const [editedFields, setEditedFields] = useState([]);
   const [confirmationChecked, setConfirmationChecked] = useState(false);
   const [error, setError] = useState("");
 
@@ -90,17 +94,20 @@ function WorkOrderReview({ analysis, onBack, onConfirm }) {
     return missing;
   }, [formData]);
 
+  // Compare every field with the untouched AI suggestion. A field counts as
+  // edited only while its value really differs, so changing a value and then
+  // changing it back is not reported as an edit.
+  const reviewAudit = useMemo(
+    () => buildReviewAudit(analysis, formData),
+    [analysis, formData]
+  );
+  const editedFields = useMemo(() => changedFields(reviewAudit), [reviewAudit]);
+
   const updateField = (name, value) => {
     setFormData((currentData) => ({
       ...currentData,
       [name]: value,
     }));
-
-    setEditedFields((currentFields) =>
-      currentFields.includes(name)
-        ? currentFields
-        : [...currentFields, name]
-    );
   };
 
   const handleConfirm = () => {
@@ -121,6 +128,8 @@ function WorkOrderReview({ analysis, onBack, onConfirm }) {
       createdAt: new Date().toISOString(),
       humanVerified: true,
       humanEditedFields: editedFields,
+      originalReport: originalReport.trim(),
+      reviewAudit,
       workOrder: {
         requestTitle: formData.requestTitle.trim(),
         location: formData.location.trim(),
@@ -156,6 +165,13 @@ or inaccurate.
               </p>
             </div>
           </div>
+
+          {originalReport.trim() && (
+            <div className="original-report">
+              <span className="original-report-label">Original report</span>
+              <blockquote>{originalReport.trim()}</blockquote>
+            </div>
+          )}
 
           {formData.safetyFlags.length > 0 && (
             <div className="safety-alert">
@@ -305,11 +321,11 @@ The information is ready to become a structured work request.
 
         <div className="audit-stat">
           <span>Suggested fields</span>
-          <strong>{editableFields.length + 1}</strong>
+          <strong>{AUDIT_FIELDS.length}</strong>
         </div>
 
         <div className="audit-stat">
-          <span>Fields edited during review</span>
+          <span>Fields changed from suggestion</span>
           <strong>{editedFields.length}</strong>
         </div>
 
@@ -326,8 +342,9 @@ The information is ready to become a structured work request.
         <div className="audit-note">
           <strong>Why this matters</strong>
           <p>
-           The review record identifies changes made before the request was
-confirmed.
+            The verified record keeps the original report, each AI
+            suggestion and the final value, so anyone can see what the
+            reviewer accepted and what they corrected.
           </p>
         </div>
       </aside>

@@ -6,10 +6,14 @@ import WorkRequestSuccess from "./components/WorkRequestSuccess.jsx";
 function App() {
   const [currentStep, setCurrentStep] = useState("intake");
   const [analysis, setAnalysis] = useState(null);
+  // The operator's own words, kept so the review screen and the verified
+  // record can show them next to the AI suggestion.
+  const [originalReport, setOriginalReport] = useState("");
   const [completedPayload, setCompletedPayload] = useState(null);
 
-  const handleAnalysisComplete = (result) => {
+  const handleAnalysisComplete = (result, reportText) => {
     setAnalysis(result);
+    setOriginalReport(reportText);
     setCurrentStep("review");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -22,6 +26,7 @@ function App() {
 
   const restart = () => {
     setAnalysis(null);
+    setOriginalReport("");
     setCompletedPayload(null);
     setCurrentStep("intake");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -108,12 +113,16 @@ function App() {
         </section>
 
         {currentStep === "intake" && (
-          <WorkRequestIntake onAnalysisComplete={handleAnalysisComplete} />
+          <WorkRequestIntake
+            initialDescription={originalReport}
+            onAnalysisComplete={handleAnalysisComplete}
+          />
         )}
 
         {currentStep === "review" && analysis && (
           <WorkOrderReview
             analysis={analysis}
+            originalReport={originalReport}
             onBack={() => setCurrentStep("intake")}
             onConfirm={handleConfirm}
           />
